@@ -58,8 +58,9 @@ public class AmpService extends Service {
     // Test recording. Only the adb shell (or root) holds DUMP, so other apps can't trigger it.
     private final BroadcastReceiver test = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            Engine.record(i.getBooleanExtra("hiss", false));
-            h.postDelayed(() -> Engine.save(getCacheDir() + "/test.f32"), 12500);
+            int sec = Math.max(1, Math.min(300, i.getIntExtra("sec", 12)));
+            Engine.record(i.getBooleanExtra("hiss", false), sec);
+            h.postDelayed(() -> Engine.save(getCacheDir() + "/test.f32"), sec * 1000L + 500);
         }
     };
 

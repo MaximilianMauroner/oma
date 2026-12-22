@@ -43,6 +43,7 @@ class HearingDsp {
   Settings s;
   float spl = 0, limiterDb = 0;  // live status, for the log
   bool howl = false;
+  float heldSpl = -1;            // set by Chain: use this loudness instead of measuring it here
 
   explicit HearingDsp(const Settings &cfg = Settings()) : s(cfg), hp(Biquad::pass(120, true)) {
     for (int e = 0; e < 2; e++) {
@@ -59,8 +60,8 @@ class HearingDsp {
     float mono[BLOCK], sumSq = 0;
     for (int i = 0; i < BLOCK; i++) { mono[i] = hp.run(in[i]); sumSq += mono[i] * mono[i]; }
     float power = sumSq / BLOCK;
-    level += (power - level) * (power > level ? 0.2f : s.levelRelease);
-    spl = 10 * log10f(level + 1e-12f) + MIC_FS_SPL + 3;  // +3: rms to sine dBFS
+    level += (power - level) * (power > level ? 0.2f : 0.002f);
+    spl = heldSpl >= 0 ? heldSpl : 10 * log10f(level + 1e-12f) + MIC_FS_SPL + 3;  // +3: rms to sine dBFS
 
     float target = gainTarget();
     float g = gain, step = (target - g) / BLOCK, minRed = 1;

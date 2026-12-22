@@ -23,6 +23,7 @@ public class MainActivity extends Activity {
     private Bar bar;
     private AudioManager audio;
     private float dp;
+    private PowerManager.WakeLock covered;  // screen and touch off while something covers it, such as clothes
 
     static void refresh() { if (shown != null) shown.draw(); }
 
@@ -41,6 +42,8 @@ public class MainActivity extends Activity {
         dp = getResources().getDisplayMetrics().density;
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         audio = getSystemService(AudioManager.class);
+        covered = getSystemService(PowerManager.class).newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "hearing:covered");
+        covered.setReferenceCounted(false);
         LinearLayout v = column();
         v.setBackgroundColor(Color.BLACK);
         v.setPadding(px(20), px(48), px(20), px(64));
@@ -180,9 +183,10 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         shown = this;
+        covered.acquire();
         registerReceiver(changes, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (micAllowed()) startForegroundService(new Intent(this, AmpService.class));
         draw();
     }
-    @Override protected void onPause() { shown = null; unregisterReceiver(changes); super.onPause(); }
+    @Override protected void onPause() { shown = null; covered.release(); unregisterReceiver(changes); super.onPause(); }
 }
