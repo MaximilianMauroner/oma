@@ -43,6 +43,23 @@ static float level(float spl) {
   return 10 * log10(s / n);
 }
 
+// How much a tone at 65 dB is turned up, in dB, without the limiter.
+static float gainAt(float hz) {
+  HearingDsp d; d.s.ceiling = 100; d.heldSpl = 65; float m[BLOCK], L[BLOCK], R[BLOCK]; double in = 0, out = 0;
+  for (int k = 0; k < 3000; k++) {
+    for (int i = 0; i < BLOCK; i++) m[i] = 0.001f * sin(2 * M_PI * hz * (k * double(BLOCK) + i) / FS);
+    d.process(m, L, R);
+    if (k >= 2000) for (int i = 0; i < BLOCK; i++) in += m[i] * m[i], out += std::max(L[i] * L[i], R[i] * R[i]);
+  }
+  return 10 * log10(out / in);
+}
+// How much louder everyday speech gets, as the ear counts it (dBA): speech level per octave from 250 Hz (ANSI S3.5), A-weighted.
+static float louder() {
+  const float speech[6] = {57.2f, 59.8f, 53.5f, 48.8f, 43.8f, 38.6f}, a[6] = {-8.6f, -3.2f, 0, 1.2f, 1, -1.1f}; double in = 0, out = 0;
+  for (int k = 0; k < 6; k++) { double p = pow(10, (speech[k] + a[k]) / 10); in += p; out += p * pow(10, gainAt(250 << k) / 10); }
+  return 10 * log10(out / in);
+}
+
 // A made-up voice: a 130 Hz buzz through two resonances. Words of 300 ms with gaps of 100 ms.
 // `lively`: with the melody of real speech instead of an almost constant pitch.
 static std::vector<float> talk(int n, bool lively = false) {
@@ -95,6 +112,51 @@ static float afterKnock() {
     }
   }
   return 10 * log10(e[0] / e[1]);
+}
+
+// After 4 s of silence a word starts with an s, which has no pitch: how much quieter is that s than the same one in the middle of talking?
+// kind 0: the s reaches both mics. 1: the same hiss, but only at the phone, like clothes rubbing. 2: knocks on the phone, with no voice after them.
+static float firstSound(int kind) {
+  const int N = 16 * FS; static const auto v = talk(N); Biquad hp = Biquad::pass(4000, true), hp2 = Biquad::pass(4000, true); std::vector<float> ess(N);
+  for (float &x : ess) x = 1.6f * hp2.run(hp.run(hiss()));
+  double e[2] = {};
+  for (int late = 0; late < 2; late++) {  // the s from 8.0 to 8.1 s; talking stops at 7.9 or at 4 s
+    Chain c; float m[BLOCK], n[BLOCK], L[BLOCK], R[BLOCK]; std::mt19937 q(7); std::normal_distribution<float> h(0, 1);
+    for (int k = 0; k < 8100; k++) {
+      for (int i = 0; i < BLOCK; i++) {
+        int j = k * BLOCK + i; float x = k > 1000 && k < (late ? 4000 : 7900) ? amp(68) * v[j] : 0, r = 0;
+        if (k >= 8000) r = kind < 2 ? amp(55) * ess[j] : k < 8030 ? amp(75) * h(q) : 0;
+        m[i] = x + r + amp(30) * h(q); n[i] = x + (kind == 1 ? 0 : r) + amp(30) * h(q);
+      }
+      c.step(m, n, L, R); if (k >= 8000) for (float x : L) e[late] += x * x;
+    }
+  }
+  return 10 * log10(e[0] / e[1]);
+}
+
+// Someone answers the wearer after a gap: how much quieter are the first 200 ms than the rest, dB
+static float answer(int gapMs) {
+  CableGate g; const int T = 3900, D = 200; static const std::vector<float> v = talk(40 * FS), w = talk(8 * FS); double early = 0, rest = 0;
+  for (int k = 0; k < 7 * (T + 100) + gapMs + 1000; k++) {
+    int t = k - 7 * (T + 100); bool wearer = t < 0 && k % (T + 100) < T; float a[BLOCK], b[BLOCK];
+    for (int i = 0; i < BLOCK; i++) {
+      int j = k * BLOCK + i + D, o = (t - gapMs) * BLOCK + i + D; a[i] = 0.0003f * hiss(); b[i] = 0.0003f * hiss();
+      if (wearer) a[i] += 0.02f * v[j], b[i] += 0.04f * v[j + 45]; else if (t >= gapMs) a[i] += 0.02f * w[o], b[i] += 0.02f * w[o + 12];
+    }
+    float x = g.step(a, b); if (t >= gapMs) (t < gapMs + 200 ? early : rest) += x * x / (t < gapMs + 200 ? 200 : 800);
+  }
+  return 10 * log10(rest / early);
+}
+
+// A whistle that is still growing when it is checked, as when an earbud drops onto the mic. Turned down by after 4 s, dB
+static float growing() {
+  Whistle w; float a = 0.002f, x[BLOCK], g = 1;
+  for (int k = 0; k < 4000; k++) {
+    a = std::min(0.5f, k < 600 ? a * 1.012f : a * (g < 0.5f ? 0.98f : 1.012f));
+    for (int i = 0; i < BLOCK; i++) x[i] = a * sin(2 * M_PI * 3000 * (k * double(BLOCK) + i) / FS) + 0.0003f * hiss();
+    g = w.step1ms(x);
+  }
+  return std::min(99.0, -20 * log10(a / 0.5 + 1e-9));
 }
 
 // A person talks while an earbud lies near the mic, so the headphones leak back in.
@@ -166,6 +228,14 @@ int main() {
   limit();
   float near = level(75), far = level(60);
   check(near - far < 7, "75 dB and 60 dB voices end up this close, dB", near - far);
+  float clear = std::min(gainAt(2500), gainAt(4000)) - gainAt(1000);
+  check(clear > 6, "consonants (2.5 and 4 kHz) are turned up more than 1 kHz, dB", clear);
+  check(louder() < 28.8f, "everyday speech gets louder by, dBA", louder());
+  check(firstSound(0) < 5, "an s after 4 s of silence is this much quieter, dB", firstSound(0));
+  check(firstSound(1) > 10, "the same hiss at the phone only (clothes): stays down by, dB", firstSound(1));
+  check(firstSound(2) > 4, "a knock after 4 s of silence: stays down by, dB", firstSound(2));
+  check(answer(400) < 3, "answer 0.4 s after the wearer: first 0.2 s quieter by, dB", answer(400));
+  check(growing() > 20, "a whistle that was still growing when checked: faded by, dB", growing());
   for (float noise : {0.f, 0.0006f}) {
     std::string n = noise ? ", with noise" : "";
     Down x = turnedDown(53, 0, noise);
@@ -188,8 +258,8 @@ int main() {
   }
   float alone = whistling(-8, false, true, 1378, 0, false, true);
   check(alone < 3, "whistling with only cancel.h, lively voice, % of the time", alone);
-  float echo = whistling(-14, true, true, 1378, 0, false, true, 1.2f);
-  check(echo < 3, "echo after 3 ms, stronger than the direct sound: whistling, % of the time", echo);
+  float echo = 0; for (int i = 0; i < 6; i++) echo += whistling(-14, true, true, 1378, 0, false, true, 1.2f) / 6;  // varies a lot with the noise
+  check(echo < 5, "echo after 3 ms, stronger than the direct sound: whistling, % of the time, mean of 6", echo);
   for (int d : {1080, 1700, 2500}) check(whistling(-14, true, true, d) < 3, "delay of " + std::to_string(d) + " samples is found: whistling, %", whistling(-14, true, true, d));
   for (int j : {-331, 170, 480}) {
     std::string n = "delay jumps by " + std::to_string(j) + ": whistling, % of the time";

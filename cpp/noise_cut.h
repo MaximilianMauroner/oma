@@ -12,16 +12,23 @@ class NoiseCut {
  public:
   static constexpr int N = 7;
   bool on = true;
-  float tone = 0.5f, speechCut = 4;
+  float tone = 0.5f, speechCut = 3;
   float idleOver = 6.3f;            // 8 dB above the noise floor counts as a voice
   float faint = 1.6e-6f;            // -58 dB: quieter than this at the phone is never a voice worth hearing
   float wait = 800;                 // ms
   float idleCut = 18;               // dB more once nobody has spoken for a while: no hush in a quiet room
-  float openUp = 0.08f, close = 0.005f;  // how fast each range opens and closes, per ms
+  float openUp = 0.15f, close = 0.005f;  // how fast each range opens and closes, per ms
   float calm = 0;                   // dB
   bool byPitch = true, pitch = false;  // a pause ends when Voiced hears someone (set by Chain)
   float fade = 2000;                 // ms, to turn down in a pause
-  float maxCut = 9, bias = 5.0f;   // dB; chosen on real recordings
+  // Many words start with s, f, t, k or h, which have no pitch. So in a pause, a sudden sound opens everything at once, on trial:
+  // if no voice follows it closes again, and the next sound has to stand out more, until someone speaks or `trust` ms go by.
+  float sudden = 10, doubtStep = 3;  // dB above the noise; dB more after each false alarm
+  bool sound = true;                 // set by Chain: something began that both mics hear
+  int trialMs = 300;                 // Voiced needs 70 to 300 ms to notice someone
+  float trust = 8000;
+  float snap = 0.3f, shutUp = 0.15f; // how fast it opens for a trial, and closes after a knock, per ms
+  float maxCut = 6, bias = 5.0f;   // dB; 9 made pauses quieter but words less clear
   NoiseCut() {
     const float f[N - 1] = {250, 500, 1000, 2000, 3500, 5500};
     for (int k = 0; k < N - 1; k++) split[k] = Biquad::pass(f[k], false);
@@ -61,26 +68,37 @@ class NoiseCut {
     for (int k = 1; k < 4; k++) {
       if (!byPitch) voice |= (over[k] > 14 && quick[k] > 4 * faint) || (slow[k] > idleOver * floor[k] && slow[k] > faint);
     }
-    if (voice) idle = 0; else if (idle < wait + fade) idle++;
-    float deep = idleCut * std::max(0.f, idle - wait) / fade;
+    bool start = false;
+    for (int k = 3; k < N; k++) start |= sound && over[k] > sudden + doubtStep * doubt && quick[k] > faint / 4;
+    if (shut > 0) shut--;
+    if (doubt > 0) doubt = std::max(0.f, doubt - 1 / trust);
+    if (voice) { idle = 0; doubt = 0; trial = 0; } else if (idle < wait + fade) idle++;
+    if (trial > 0) { if (--trial == 0) doubt = std::min(6.f, doubt + 1); }
+    else if (start && !shut && idle > wait) trial = trialMs;
+    float deep = trial > 0 ? 0 : idleCut * std::max(0.f, idle - wait) / fade;
     static const float trim[N] = {-7, -3, 0, 1, 3, 4, 2};           // fixed tone, dB
     for (int k = 0; k < N; k++) {
       // Noise flickers up for an instant, a voice stays: short peaks need to stand out by `calm` dB more to open a range.
       float steady = 10 * log10f(std::max(slow[k], 1e-14f) / floor[k]);
       float open = std::min(1.f, std::max(0.f, (std::max(steady, over[k] - calm) - 2) / 7));
       float cut = maxCut * (1 - open);
-      if (speech && k >= 3) cut = std::min(cut, speechCut);
+      if ((speech || trial > 0) && k >= 3) cut = std::min(cut, speechCut);
       cut += deep;
       float want = !on || age < 1000 * N ? 1.f : powf(10, (tone * trim[k] - cut) / 20);
-      float g = gain[k], to = g + (want - g) * (want > g ? openUp : close);
+      float g = gain[k], to = g + (want - g) * (want > g ? (trial > 0 ? snap : openUp) : shut > 0 ? shutUp : close);
       for (int i = 0; i < BLOCK; i++) out[i] += band[k][i] * (g + (to - g) * (i + 1) / BLOCK);
       gain[k] = to;
     }
     if (age > 1 << 30) age = 1000 * N;
   }
 
+  bool trying() const { return trial > 0; }
+  bool fresh() const { return trial > trialMs - 15; }  // just begun: a knock is loud from the start, the first sound of a word is softer than the voice
+  void giveUp() { trial = 0; shut = 60; doubt = std::min(6.f, doubt + 1); }
+
  private:
   Biquad split[N - 1], top[2];
   float gain[N], pw[N], quick[N], slow[N] = {}, low[N], low2[N], floor[N];
-  int ms = 0, age = 0, speech = 0, idle = 0;
+  int ms = 0, age = 0, speech = 0, idle = 0, trial = 0, shut = 0;
+  float doubt = 0;
 };

@@ -38,7 +38,7 @@ class Whistle {
   Biquad lp[2];
   float buf[N] = {}, win[N], co[N], si[N], re[N], im[N], p[N / 2];
   float goal = 0, speed = 2, was = 0, first = 0, checkLevel = 0;
-  int n = 0, at = 0, fresh = 0, same = 0, pause = 0, calm = 1000000, ignore = 0, ignoreMs = 0, checkIn = 0, checkBin = 0;
+  int n = 0, at = 0, fresh = 0, same = 0, pause = 0, calm = 1000000, ignore = 0, ignoreMs = 0, ignoreFor = 1000, checkIn = 0, checkBin = 0;
 
   void fft() {
     for (int i = 0, j = 0; i < N; i++) {
@@ -70,7 +70,9 @@ class Whistle {
     if (checkIn > 0) {
       if ((checkIn -= 8) > 0) return;
       float now = db(std::max({p[checkBin - 1], p[checkBin], p[checkBin + 1]}));
-      if (now > checkLevel - 3) { ignore = checkBin; ignoreMs = 20000; goal = std::max(0.f, goal - step); pause = 0; same = 0; return; }  // a kettle or a beep
+      // Most likely a kettle or a beep: leave it alone. But a real whistle may still have been growing, so look again
+      // after 1 s, and wait twice as long each time the same pitch does not fade, up to 20 s.
+      if (now > checkLevel - 3) { ignoreFor = ignore == checkBin ? std::min(20000, 2 * ignoreFor) : 1000; ignore = checkBin; ignoreMs = ignoreFor; goal = std::max(0.f, goal - step); pause = 0; same = 0; return; }
     }
     // Loud whistles flicker, so a miss only takes back part of the count.
     if (tone && same > 0 && fabsf(exact - was) < 1.2f) { same += 2; was += 0.3f * (exact - was); }

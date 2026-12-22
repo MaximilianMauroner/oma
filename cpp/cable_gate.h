@@ -16,9 +16,9 @@ class CableGate {
   float needMs = 1500;             // this much matching speech before anything is turned down
   float sure = 0.3f;               // learn only from sound that is this alike at both mics (0 to 1)
   int own = 0;                     // the learned head start in samples, 0 = not known yet
-  float down = 0.03f, up = 0.01f;  // how fast the wearer's voice fades down and back, per ms
+  float down = 0.03f, up = 0.03f;  // how fast the wearer's voice fades down and back, per ms
   float ownDb = -14, attack = 0.1f, enter = 0.4f, other = -0.4f;
-  int holdMs = 400;                // stay down through the gaps between words, unless someone else clearly speaks
+  int holdMs = 200;                // stay down through the gaps between words, unless someone else clearly speaks
   float keep = 0.98f;              // how long sound is compared: about 50 ms, steadier with noise
   float loudRatio = 4;             // how far speech must stand out from the background
   float clear = 0.3f;              // how alike the two mics must sound (0 to 1); rumble and rustle have no clear direction
@@ -28,10 +28,14 @@ class CableGate {
   bool on = true;
   int state = 0;                   // -1 wearer, 0 quiet, +1 someone else
   float evidence = 0;
+  float jump = 4, apart = 5;       // a new sound in the room rises this many times at the cable mic, and is not this many dB too loud at the phone
+  bool sudden = false;             // such a sound just began. Rustling and knocks on one mic do not count
   float step(const float *phone, const float *cable) {
     float e[2] = {};
     for (int m = 0; m < 2; m++) for (int i = 0; i < BLOCK; i++) { float y = whiten(m, (m ? cable : phone)[i]); h[m][M + i] = y; e[m] += y * y; }
-    for (int m = 0; m < 2; m++) pw[m] = pw[m] * keep + e[m];
+    for (int m = 0; m < 2; m++) { pw[m] = pw[m] * keep + e[m]; fast[m] += (e[m] - fast[m]) * 0.4f; }
+    sudden = fast[1] > jump * before && 10 * log10f((fast[0] + 1e-9f) / (fast[1] + 1e-9f)) - usual < apart;
+    before += (e[1] - before) / 200;
     noise += (e[0] - noise) * (e[0] < noise ? 0.02f : 0.0002f);
     bool loud = pw[0] * (1 - keep) > loudRatio * noise + 1e-12f;
     // Comparing the mics is most of the work, so in silence it is skipped to save battery.
@@ -84,7 +88,7 @@ class CableGate {
     for (int i = c; i >= std::max(minLead, c - 8); i--) if (sum(i) > sum(top)) top = i;
     if (sum(top) > needMs) own = top;
   }
-  float h[2][M + BLOCK] = {}, corr[2 * M + 1] = {}, z[2][3] = {}, pw[2] = {}, noise = 1e-7f, usual = 0, gain = 0, near = -150;
+  float h[2][M + BLOCK] = {}, corr[2 * M + 1] = {}, z[2][3] = {}, pw[2] = {}, fast[2] = {}, before = 1e-7f, noise = 1e-7f, usual = 0, gain = 0, near = -150;
   int hold = 0;
   float whiten(int m, float x) {
     float d = x - 0.97f * z[m][0]; z[m][0] = x;

@@ -20,6 +20,8 @@ struct Chain {
   float quickSpl = 0, pow10 = 0;
   float up = 200, down = 1500, most = 12;    // ms, to follow a louder or softer voice; dB, so a knock hardly counts
   float loudest = 78, usual = 68;            // dB. Anyone louder than this at the phone is most likely the wearer: never let that make others quiet
+  // NoiseCut opens on trial for the first sound of a word. That is softer than the voice that follows; a knock is loud from the start.
+  float trialMargin = -6, knock = -6;        // dB; dB against the voices
   int silent = 0;
   float above = 6;                           // dB: the loud parts of words matter, not the average
   float margin = -3;                         // anything that would come out louder than the voices by 3 dB is turned down at once ...
@@ -31,7 +33,7 @@ struct Chain {
   void step(const float *mic, const float *cable, float *l, float *r) {
     float phone[BLOCK]; cancel.remove(mic, phone);
     float to = gate.step(phone, cable) * whistle.step1ms(phone), clean[BLOCK], e = 0;
-    noise.pitch = voiced.step(phone);
+    noise.pitch = voiced.step(phone); noise.sound = gate.sudden;
     noise.process(phone, clean);
     for (float x : clean) e += x * x;
     pow10 += (e / BLOCK - pow10) * 0.1f;
@@ -45,7 +47,8 @@ struct Chain {
     if (voiced.on && !own) silent = 0; else if (++silent > 5000) voiceSpl += (usual - voiceSpl) / 3000;  // nobody talking: back to normal
     voiceSpl = std::min(loudest, std::max(50.f, voiceSpl));
     quickSpl += (now - quickSpl) / (now > quickSpl ? 3 : quickMs);
-    dsp.heldSpl = std::max(voiceSpl + above, quickSpl - margin);
+    if (noise.fresh() && now > voiceSpl + knock) noise.giveUp();
+    dsp.heldSpl = std::max(voiceSpl + above, quickSpl - (noise.trying() ? trialMargin : margin));
     dsp.process(clean, l, r);
     for (int j = 0; j < BLOCK; j++) { float x = g0 + (to - g0) * (j + 1) / BLOCK; l[j] *= x; r[j] *= x; }
     g0 = to;
