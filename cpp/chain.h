@@ -5,12 +5,14 @@
 #include "noise_cut.h"
 #include "cable_gate.h"
 #include "voiced.h"
+#include "whistle.h"
 
 struct Chain {
   HearingDsp dsp;
   CableGate gate;
   NoiseCut noise;
   Voiced voiced;
+  Whistle whistle;
   // The volume follows people talking and nothing else, and stands still in between.
   float voiceSpl = 68;                       // how loud people here talk, at the phone
   float quickSpl = 0, pow10 = 0;
@@ -25,7 +27,7 @@ struct Chain {
   bool wasOwn = false;
   float g0 = 0;
   void step(const float *phone, const float *cable, float *l, float *r) {
-    float to = gate.step(phone, cable), clean[BLOCK], e = 0;
+    float to = gate.step(phone, cable) * whistle.step1ms(phone), clean[BLOCK], e = 0;
     noise.pitch = voiced.step(phone);
     noise.process(phone, clean);
     for (float x : clean) e += x * x;

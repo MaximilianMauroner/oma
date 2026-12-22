@@ -8,6 +8,7 @@ Turns a spare Android phone and wired headphones into a simple hearing amplifier
 - **One screen** with big buttons, in German or English, following the phone's language.
 - **Makes voices clearer:** less rumble and steady noise, more of the range where s, f and t are, and near and far voices about equally loud. Only voices set the volume; knocks and rustling clothes don't.
 - **Limits loud sounds**, such as clattering dishes. The limit itself is loud, see the warning.
+- **Stops whistling:** when the phone picks up its own headphones, it turns itself down for a few seconds.
 - **Turns down the wearer's own voice** (OnePlus 6 only, see step 2).
 - **Private:** the app has no internet permission and saves no sound in normal use.
 
@@ -87,7 +88,7 @@ Start at 10 and use the lowest volume at which you understand people. If 16 is n
 | Problem | What to do |
 |---|---|
 | No sound | Check that the dot is green. If it's amber, push the plug in fully. If it's red, tap **Allow microphone** |
-| Whistling | Turn it down and move the phone away from the headphones |
+| Whistling | Short chirps are normal when an earbud comes close to the phone; the app then turns itself down. If it keeps coming back, turn it down and move the phone away from the headphones |
 | The other person gets quieter | Tap **My own voice** so it says **normal** |
 | The wearer hears themselves loudly | Talk for a bit so it can learn. Do step 2, use headphones with a mic in the cable, and keep the phone further away |
 | Scratching | Wear the phone over the clothes and fix the cable near the plug |
@@ -126,6 +127,7 @@ The volume follows voices only. They are recognised by their pitch, which knocks
 | [`cpp/dsp.h`](cpp/dsp.h) | Tone, compression and the hard volume limit |
 | [`cpp/noise_cut.h`](cpp/noise_cut.h) | Noise reduction |
 | [`cpp/voiced.h`](cpp/voiced.h) | Recognises that someone is talking |
+| [`cpp/whistle.h`](cpp/whistle.h) | Finds and stops whistling |
 | [`cpp/cable_gate.h`](cpp/cable_gate.h) | Recognises the wearer's voice and rubbing clothes |
 | [`cpp/engine.cpp`](cpp/engine.cpp) | Low-delay sound in and out |
 | [`java/at/hearing/amp`](java/at/hearing/amp) | The screen and the background service |
