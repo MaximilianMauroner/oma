@@ -60,7 +60,7 @@ aaudio_data_callback_result_t onAudio(AAudioStream *s, void *u, void *data, int3
   int32_t k;
   while (g.have < 4096 && (k = readMic(g, m + g.have * C, 480)) > 0) g.have += k;
   if (g.have < n && !g.filling) {  // ran dry: pause once and refill a slightly larger reserve
-    g.filling = true; g.gaps++; g.missing += n - g.have;
+    g.filling = true; g.gaps++; g.missing += n - g.have; g.chain.cancel.jumped(n - g.have);
     if (g.seconds > 1) reserve = g.margin = std::min(g.margin + 96, 960);
     for (int i = 0; i < g.have * C; i++) m[i] *= 1.f - float(i / C + 1) / g.have;  // fade out what is left
     std::fill(m + g.have * C, m + n * C, 0.f);
@@ -73,7 +73,7 @@ aaudio_data_callback_result_t onAudio(AAudioStream *s, void *u, void *data, int3
   }
   if (g.filling && !g.lastBlock) {
     std::fill(o, o + 2 * n, 0.f);
-    g.missing += n;
+    g.missing += n; g.chain.cancel.jumped(n);  // what is played from now on comes back that much later
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
   }
   // Whatever is always left over during a second is needless delay, so skip it.
@@ -83,7 +83,7 @@ aaudio_data_callback_result_t onAudio(AAudioStream *s, void *u, void *data, int3
     if (extra > 24) {
       for (int i = 0; i < 48 * C; i++) m[extra * C + i] = (m[i] * (48 - i / C) + m[extra * C + i] * (i / C)) / 48;  // blend the join
       std::copy(m + extra * C, m + g.have * C, m);
-      g.have -= extra; g.drained += extra;
+      g.have -= extra; g.drained += extra; g.chain.cancel.jumped(-extra);
     }
     g.calls = 0; g.low = INT32_MAX; g.seconds++;
     int32_t x = AAudioStream_getXRunCount(s);  // output stuttered: give it one more chunk
@@ -198,10 +198,10 @@ FN(void, muteOwn)(JNIEnv *, jclass, jboolean b) { muteOwn = b; }
 FN(jboolean, healthy)(JNIEnv *, jclass) { std::lock_guard<std::mutex> g(lock); return e && !e->dead; }
 FN(jstring, status)(JNIEnv *j, jclass) {
   std::lock_guard<std::mutex> g(lock);
-  char s[600] = "stopped";
-  if (e) snprintf(s, sizeof s, "%s, hears %s, wearer %d of %d ms talk, head start %d | voices %.0f, mic %.0f dB SPL, limiter %.0f dB%s, whistles %d (%d Hz, -%.0f dB) | delay in %.1f + out %.1f ms | burst in %d out %d buf %d | "
+  char s[800] = "stopped";
+  if (e) snprintf(s, sizeof s, "%s, hears %s, wearer %d of %d ms talk, head start %d | voices %.0f, mic %.0f dB SPL, limiter %.0f dB%s, whistles %d (%d Hz, -%.0f dB), feedback %s %.0f dB at %.1f ms | delay in %.1f + out %.1f ms | burst in %d out %d buf %d | "
       "mode in %d out %d share in %d out %d dev in %d out %d | underruns %d missing %d in %d gaps, drained %d, reserve %d", moving ? "WALKING" : "still", e->gate.state < 0 ? "WEARER" : e->gate.state ? "OTHER" : "quiet", e->ownMs.exchange(0), e->talkMs.exchange(0), e->gate.own, e->chain.voiceSpl, e->chain.quickSpl, e->dsp.limiterDb,
-      e->dsp.howl ? " HOWL" : "", e->chain.whistle.found, e->chain.whistle.hz, e->chain.whistle.cut, latencyMs(e->in, true) + e->queue * 1000.0 / FS, latencyMs(e->out, false), AAudioStream_getFramesPerBurst(e->in),
+      e->dsp.howl ? " HOWL" : "", e->chain.whistle.found, e->chain.whistle.hz, e->chain.whistle.cut, e->chain.cancel.active() ? "REMOVED" : "none", e->chain.cancel.removedDb, e->chain.cancel.lag / 48.0, latencyMs(e->in, true) + e->queue * 1000.0 / FS, latencyMs(e->out, false), AAudioStream_getFramesPerBurst(e->in),
       AAudioStream_getFramesPerBurst(e->out), AAudioStream_getBufferSizeInFrames(e->out), AAudioStream_getPerformanceMode(e->in),
       AAudioStream_getPerformanceMode(e->out), AAudioStream_getSharingMode(e->in), AAudioStream_getSharingMode(e->out),
       AAudioStream_getDeviceId(e->in), AAudioStream_getDeviceId(e->out), AAudioStream_getXRunCount(e->out), e->missing.load(), e->gaps.load(), e->drained.load(), e->margin);

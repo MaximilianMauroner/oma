@@ -6,6 +6,7 @@
 #include "cable_gate.h"
 #include "voiced.h"
 #include "whistle.h"
+#include "cancel.h"
 
 struct Chain {
   HearingDsp dsp;
@@ -13,6 +14,7 @@ struct Chain {
   NoiseCut noise;
   Voiced voiced;
   Whistle whistle;
+  Cancel cancel;
   // The volume follows people talking and nothing else, and stands still in between.
   float voiceSpl = 68;                       // how loud people here talk, at the phone
   float quickSpl = 0, pow10 = 0;
@@ -26,7 +28,8 @@ struct Chain {
   int at = 0, tick = 0;
   bool wasOwn = false;
   float g0 = 0;
-  void step(const float *phone, const float *cable, float *l, float *r) {
+  void step(const float *mic, const float *cable, float *l, float *r) {
+    float phone[BLOCK]; cancel.remove(mic, phone);
     float to = gate.step(phone, cable) * whistle.step1ms(phone), clean[BLOCK], e = 0;
     noise.pitch = voiced.step(phone);
     noise.process(phone, clean);
@@ -46,5 +49,6 @@ struct Chain {
     dsp.process(clean, l, r);
     for (int j = 0; j < BLOCK; j++) { float x = g0 + (to - g0) * (j + 1) / BLOCK; l[j] *= x; r[j] *= x; }
     g0 = to;
+    cancel.played(l, r);
   }
 };

@@ -44,10 +44,11 @@ static float level(float spl) {
 }
 
 // A made-up voice: a 130 Hz buzz through two resonances. Words of 300 ms with gaps of 100 ms.
-static std::vector<float> talk(int n) {
+// `lively`: with the melody of real speech instead of an almost constant pitch.
+static std::vector<float> talk(int n, bool lively = false) {
   std::vector<float> v(n); Biquad f1 = Biquad::peak(600, 18, 3), f2 = Biquad::peak(1500, 14, 3), soft = Biquad::pass(2500, false); double p = 0, e = 0;
   for (int i = 0; i < n; i++) {
-    p += (130 + 15 * sin(i * 2e-5)) / FS; bool puff = p >= 1; if (puff) p -= 1;
+    p += (130 + (lively ? 25 * sin(i * 1.7e-4) + 12 * sin(i * 4.1e-4) : 15 * sin(i * 2e-5))) / FS; bool puff = p >= 1; if (puff) p -= 1;
     v[i] = soft.run(f2.run(f1.run((puff ? 1.f : 0.f) + 0.004f * hiss()))) * (i / (FS / 10) % 4 == 3 ? 0 : 1); e += v[i] * v[i];
   }
   for (float &x : v) x /= sqrt(e / n);
@@ -98,13 +99,15 @@ static float afterKnock() {
 
 // A person talks while an earbud lies near the mic, so the headphones leak back in.
 // Returns the share of 6 s in which the output is one loud pure tone.
-static float whistling(float leakDb, bool on) {
-  Chain c; c.whistle.on = on; const int D = 1378, N = 9 * FS; auto v = talk(N); std::vector<float> out(N + D, 0.f);
+// After 5 s the delay may change by `jump` samples; `told` = the app knows about it.
+static float whistling(float leakDb, bool whistle, bool cancel, int D = 1378, int jump = 0, bool told = false, bool lively = false, float echo = 0) {
+  Chain c; c.whistle.on = whistle; c.cancel.on = cancel; const int N = 9 * FS; auto v = talk(N, lively); std::vector<float> out(N, 0.f);
   Biquad hp = Biquad::pass(1500, true), lp = Biquad::pass(5000, false), pk = Biquad::peak(3100, 6, 3);
   float leak = powf(10, leakDb / 20), m[BLOCK], n[BLOCK], L[BLOCK], R[BLOCK]; int bad = 0, all = 0;
   for (int k = 0; k < N / BLOCK; k++) {
+    if (jump && k == 5000) { D += jump; if (told) c.cancel.jumped(jump); }
     for (int i = 0; i < BLOCK; i++) {
-      int j = k * BLOCK + i; float s = j >= D ? leak * lp.run(hp.run(pk.run(out[j - D]))) : 0;
+      int j = k * BLOCK + i; float s = j >= D ? leak * lp.run(hp.run(pk.run(out[j - D] + (j >= D + 150 ? echo * out[j - D - 150] : 0)))) : 0;
       m[i] = std::min(1.f, std::max(-1.f, amp(65) * v[j] + 0.0003f * hiss() + s)); n[i] = m[i] - 0.5f * s;
     }
     c.step(m, n, L, R); std::copy(L, L + BLOCK, &out[k * BLOCK]);
@@ -116,6 +119,39 @@ static float whistling(float leakDb, bool on) {
     }
   }
   return 100.f * bad / all;
+}
+
+// Without any way back the canceller must not change a single sample, whatever is heard. Largest difference:
+static float untouched(int kind) {
+  Chain a, b; b.cancel.on = false; auto v = talk(15 * FS); float worst = 0, L[BLOCK], R[BLOCK], l[BLOCK], r[BLOCK], m[BLOCK];
+  for (int k = 0; k < 15000; k++) {
+    for (int i = 0; i < BLOCK; i++) { int j = k * BLOCK + i; double t = j / double(FS); m[i] = 0.0003f * hiss() + (kind == 0 ? amp(68) * v[j] : kind == 1 ? 0.02f * sin(2 * M_PI * 2000 * t) * (j % FS < FS / 2) : kind == 2 ? 0.01f * (sin(2 * M_PI * 440 * t) + sin(2 * M_PI * 1320 * t) + sin(2 * M_PI * 3080 * t)) : 0); }
+    a.step(m, m, L, R); b.step(m, m, l, r); for (int i = 0; i < BLOCK; i++) worst = std::max(worst, fabsf(L[i] - l[i]));
+  }
+  return worst;
+}
+// The earbud lies at the mic for 6 s and is then taken away. How different the sound still is 1 s later, dB (power) against never.
+static float takenAway(bool &found) {
+  found = false;
+  Chain a, b; const int D = 1378, N = 12 * FS; auto v = talk(N, true); std::vector<float> o(N, 0.f); float m[BLOCK], n[BLOCK], L[BLOCK], R[BLOCK], l[BLOCK], r[BLOCK]; double e = 0, d = 0;
+  Biquad hp = Biquad::pass(1500, true);
+  for (int k = 0; k < N / BLOCK; k++) {
+    for (int i = 0; i < BLOCK; i++) { int j = k * BLOCK + i; n[i] = amp(65) * v[j] + 0.0003f * hiss(); m[i] = n[i] + (j >= D ? hp.run(o[j - D]) * (k < 6000 ? 0.2f : 0) : 0); }
+    a.step(m, n, L, R); b.step(n, n, l, r); std::copy(L, L + BLOCK, &o[k * BLOCK]);
+    if (k == 5999) found = a.cancel.active();
+    if (k > 7000) for (int i = 0; i < BLOCK; i++) d += (L[i] - l[i]) * (L[i] - l[i]), e += l[i] * l[i];
+  }
+  return 10 * log10(d / e + 1e-12);
+}
+// Broken numbers or overload at the mic with the earbud lying there: loudest output, and how loud speech is afterwards (dB against before).
+static float broken(int kind, float &loudest) {
+  Chain c; const int D = 1378, N = 12 * FS; auto v = talk(N, true); std::vector<float> o(N, 0.f); float m[BLOCK], L[BLOCK], R[BLOCK]; double e[2] = {}; Biquad hp = Biquad::pass(1500, true); loudest = 0; bool ok = true;
+  for (int k = 0; k < N / BLOCK; k++) {
+    for (int i = 0; i < BLOCK; i++) { int j = k * BLOCK + i; m[i] = amp(65) * v[j] + 0.0003f * hiss() + (j >= D ? 0.2f * hp.run(o[j - D]) : 0); if (k >= 6000 && k < 6300) m[i] = kind == 0 ? NAN : kind == 1 ? INFINITY : hiss() > 0 ? 1 : -1; }
+    c.step(m, m, L, R); std::copy(L, L + BLOCK, &o[k * BLOCK]);
+    for (int i = 0; i < BLOCK; i++) { ok &= std::isfinite(L[i]) && std::isfinite(R[i]); loudest = std::max({loudest, fabsf(L[i]), fabsf(R[i])}); if (k >= 3000 && k < 6000) e[0] += L[i] * L[i]; if (k >= 9000) e[1] += L[i] * L[i]; }
+  }
+  return ok ? 10 * log10(e[1] / e[0] + 1e-12) : 99;
 }
 
 // An oven timer: must not be mistaken for feedback for long. Seconds of being turned down in 15 s of beeping.
@@ -145,9 +181,27 @@ int main() {
   check(voice(2) < 10, "knocking is taken for a voice, % of the time", voice(2));
   check(afterKnock() < 5, "speech after a bang on the phone is this much quieter, dB", afterKnock());
   for (float leak : {-16.f, -8.f}) {
-    float before = whistling(leak, false), after = whistling(leak, true); std::string n = leak < -10 ? ", earbud near the mic" : ", earbud at the mic";
+    float before = whistling(leak, false, false), after = whistling(leak, true, false), both = whistling(leak, true, true); std::string n = leak < -10 ? ", earbud near the mic" : ", earbud at the mic";
     check(before > 20, "without protection it whistles, % of the time" + n, before);
-    check(after < 8, "whistling with protection, % of the time" + n, after);
+    check(after < 8, "whistling with only whistle.h, % of the time" + n, after);
+    check(both < 3, "whistling with cancel.h too, % of the time" + n, both);
+  }
+  float alone = whistling(-8, false, true, 1378, 0, false, true);
+  check(alone < 3, "whistling with only cancel.h, lively voice, % of the time", alone);
+  float echo = whistling(-14, true, true, 1378, 0, false, true, 1.2f);
+  check(echo < 3, "echo after 3 ms, stronger than the direct sound: whistling, % of the time", echo);
+  for (int d : {1080, 1700, 2500}) check(whistling(-14, true, true, d) < 3, "delay of " + std::to_string(d) + " samples is found: whistling, %", whistling(-14, true, true, d));
+  for (int j : {-331, 170, 480}) {
+    std::string n = "delay jumps by " + std::to_string(j) + ": whistling, % of the time";
+    check(whistling(-14, true, true, 1378, j) < 5, n, whistling(-14, true, true, 1378, j));
+    check(whistling(-14, true, true, 1378, j, true) < 3, n + ", app says so", whistling(-14, true, true, 1378, j, true));
+  }
+  for (int k = 0; k < 4; k++) check(untouched(k) == 0, std::string("no way back: cancel.h changes ") + (k == 0 ? "speech" : k == 1 ? "beeps" : k == 2 ? "a held chord" : "silence") + " by", untouched(k));
+  bool found; float x = takenAway(found);
+  check(found, "earbud at the mic: the way back is found", found); check(x < -15, "earbud taken away: difference from 1 s later on, dB", x);
+  for (int k = 0; k < 3; k++) {
+    float top, x = broken(k, top); std::string n = k == 0 ? "NaN" : k == 1 ? "inf" : "overload";
+    check(top <= LIMIT, n + " at the mic: loudest output", top); check(fabsf(x) < 4, n + " at the mic: speech 3 s later, dB against before", x);
   }
   check(falseAlarms() == 0, "talking is taken for whistling, times in 20 s", falseAlarms());
   check(beep(2000) < 2, "15 s of beeping turns the sound down for, s", beep(2000));
