@@ -21,7 +21,7 @@ Turns a spare Android phone and wired headphones into a simple hearing amplifier
 > [!WARNING]
 > **This is a hobby project, not a medical device.** It is not fitted to anyone's hearing.
 >
-> **It can get loud enough to damage hearing.** In a rough measurement on one OnePlus 6 with one pair of headphones, speech reached *at least* 90 dB at full volume. Other headphones can be louder. See [How loud is it?](#how-loud-is-it)
+> **It can get loud enough to damage hearing.** On one OnePlus 6 with one pair of headphones, speech was about 91 dB at volume 23 of 25, and about 94 dB is likely at full volume. Other headphones can be louder. See [How loud is it?](#how-loud-is-it)
 > - Always try it on yourself first, starting with the volume low.
 > - Don't wear it while the phone is charging from a wall socket.
 > - See a doctor about hearing loss. If it comes on suddenly or in one ear only, go right away.
@@ -71,15 +71,15 @@ The screen can be off while it listens.
 
 ### How loud is it?
 
-Roughly measured with an earbud held against the phone's mic, on a OnePlus 6. These are **minimum** values, and the mic can be off by several dB. The times follow the WHO guideline of 80 dB for 40 hours a week.
+Measured on a OnePlus 6 with one earbud sealed onto the phone's mic, and the mic compared with a sound meter app. Expect errors of **about 5 dB either way**. Other headphones or a tighter fit can be louder. The times follow the WHO guideline of 80 dB for 40 hours a week, spread over 7 days.
 
-| Volume (of 25) | Speech, at least | At most |
+| Volume (of 25) | Speech, about | At most |
 |---|---|---|
-| 13 | 72 dB | all day |
-| 16 | 78 dB | several hours a day |
-| 19 | 82 dB | 3 to 4 hours a day |
-| 22 | 87 dB | about 1 hour a day |
-| 25 | 91 dB | about 25 minutes a day |
+| 13 | 73 dB (estimated) | all day |
+| 16 | 79 dB | 6 hours a day |
+| 19 | 84 dB | 2 hours a day |
+| 23 | 91 dB | 25 minutes a day |
+| 25 | 94 dB (estimated) | 10 minutes a day |
 
 Start at 10 and use the lowest volume at which you understand people. If 16 is not enough, get a hearing test rather than turning it up.
 
