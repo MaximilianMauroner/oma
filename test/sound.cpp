@@ -205,11 +205,11 @@ static float takenAway(bool &found) {
   }
   return 10 * log10(d / e + 1e-12);
 }
-// Broken numbers or overload at the mic with the earbud lying there: loudest output, and how loud speech is afterwards (dB against before).
+// Broken numbers or overload at the mic, with a weak leak (a strong one makes the level vary by itself): loudest output, and how loud speech is afterwards (dB against before).
 static float broken(int kind, float &loudest) {
   Chain c; const int D = 1378, N = 12 * FS; auto v = talk(N, true); std::vector<float> o(N, 0.f); float m[BLOCK], L[BLOCK], R[BLOCK]; double e[2] = {}; Biquad hp = Biquad::pass(1500, true); loudest = 0; bool ok = true;
   for (int k = 0; k < N / BLOCK; k++) {
-    for (int i = 0; i < BLOCK; i++) { int j = k * BLOCK + i; m[i] = amp(65) * v[j] + 0.0003f * hiss() + (j >= D ? 0.2f * hp.run(o[j - D]) : 0); if (k >= 6000 && k < 6300) m[i] = kind == 0 ? NAN : kind == 1 ? INFINITY : hiss() > 0 ? 1 : -1; }
+    for (int i = 0; i < BLOCK; i++) { int j = k * BLOCK + i; m[i] = amp(65) * v[j] + 0.0003f * hiss() + (j >= D ? 0.03f * hp.run(o[j - D]) : 0); if (k >= 6000 && k < 6300) m[i] = kind == 0 ? NAN : kind == 1 ? INFINITY : hiss() > 0 ? 1 : -1; }
     c.step(m, m, L, R); std::copy(L, L + BLOCK, &o[k * BLOCK]);
     for (int i = 0; i < BLOCK; i++) { ok &= std::isfinite(L[i]) && std::isfinite(R[i]); loudest = std::max({loudest, fabsf(L[i]), fabsf(R[i])}); if (k >= 3000 && k < 6000) e[0] += L[i] * L[i]; if (k >= 9000) e[1] += L[i] * L[i]; }
   }
@@ -245,6 +245,8 @@ int main() {
     check(x.wearer > 85, "phone at the stomach, wearer: turned down, %" + n, x.wearer);
     check(x.other < 3, "phone at the stomach, someone close: turned down, %" + n, x.other);
   }
+  check(turnedDown(0, 84, 0).other < 1, "headphones on a table, 60 cm closer to someone than the phone: turned down, %", turnedDown(0, 84, 0).other);
+  check(turnedDown(47, 84, 0).other < 1, "the same after the wearer was learned: turned down, %", turnedDown(47, 84, 0).other);
   check(turnedDown(0, 0, 0).other < 1 && turnedDown(0, 20, 0).other < 1, "two mics inside one phone (max. 20 samples): never turned down, %", turnedDown(0, 20, 0).other);
   check(voice(0) > 80, "a voice is recognised as one, % of the time", voice(0));
   check(voice(1) < 10, "steady hiss is taken for a voice, % of the time", voice(1));

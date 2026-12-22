@@ -12,6 +12,7 @@ class CableGate {
  public:
   static constexpr int M = 110;    // looks at +-2.3 ms, 79 cm of air
   int minLead = 33;                // samples: 0.7 ms, 24 cm further to the phone than to the cable mic. Less is never the wearer
+  int maxLead = 70;                // samples: 1.5 ms, 50 cm. Worn, the two mics are never that far apart; then the headphones lie on a table
   int width = 8;                   // a voice counts as the wearer's down to this much below the learned head start
   float needMs = 1500;             // this much matching speech before anything is turned down
   float sure = 0.3f;               // learn only from sound that is this alike at both mics (0 to 1)
@@ -48,11 +49,13 @@ class CableGate {
       }
     } else for (float &c : corr) c *= keep;
     for (auto &x : h) std::copy(x + BLOCK, x + BLOCK + M, x);
-    float mine = -1e9f, rest = -1e9f, scale = sqrtf(pw[0] * pw[1]) + 1e-12f;
+    float mine = -1e9f, rest = -1e9f, table = -1e9f, scale = sqrtf(pw[0] * pw[1]) + 1e-12f;
     for (int i = 0; i <= 2 * M; i++) {
       float x = corr[i];
-      if (own && i - M >= own - width) mine = std::max(mine, x); else if (!own || i - M < own - width - 6) rest = std::max(rest, x);
+      if (own && i - M > maxLead + 6) table = std::max(table, x);
+      else if (own && i - M >= own - width) mine = std::max(mine, x); else if (!own || i - M < own - width - 6) rest = std::max(rest, x);
     }
+    if (table > 1.25f * mine) rest = std::max(rest, table);
     // Compared with the usual difference between the mics, so a covered or missing cable mic does not mute everything.
     float ratio = 10 * log10f((pw[0] + 1e-9f) / (pw[1] + 1e-9f)), extra = ratio - usual;
     if (loud) usual += (ratio - usual) / 4000;
@@ -75,13 +78,13 @@ class CableGate {
   float seen[M + 1] = {}, total = 0;
   void learn() {
     int at = int(std::max_element(corr, corr + 2 * M + 1) - corr) - M;
-    if (at < minLead || at > M - 5) return;
+    if (at < minLead || at > maxLead) return;
     seen[at]++; total++;
     if (total > 20000) { total = 0; for (float &x : seen) total += x *= 0.5f; }  // follow slow changes
     if (int(total) % 50) return;
     auto sum = [&](int c) { float x = 0; for (int i = std::max(minLead, c - 4); i <= std::min(M, c + 4); i++) x += seen[i]; return x; };
     // One steady head start is the wearer; the longest, if there are several. No clear one: other people, echoes or rustling.
-    int c = M - 5;
+    int c = maxLead;
     while (c >= minLead && sum(c) < 0.3f * total) c--;
     if (c < minLead) { own = 0; return; }
     int top = c;
