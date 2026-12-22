@@ -99,3 +99,7 @@ The cable mic hangs near the wearer's mouth, so it hears the wearer about 1 ms b
 After changing the sound, run `test/run.sh`. It needs no phone and checks, among other things, that the volume limit holds. **Don't raise `ceiling`** without measuring the loudness at the ear.
 
 For tuning, `./setup.sh record` saves 12 seconds of sound to your computer. It only works over USB debugging. Tell the people in the room first.
+
+## Licence
+
+[MIT](LICENSE)
