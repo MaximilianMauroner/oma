@@ -198,10 +198,10 @@ FN(void, muteOwn)(JNIEnv *, jclass, jboolean b) { muteOwn = b; }
 FN(jboolean, healthy)(JNIEnv *, jclass) { std::lock_guard<std::mutex> g(lock); return e && !e->dead; }
 FN(jstring, status)(JNIEnv *j, jclass) {
   std::lock_guard<std::mutex> g(lock);
-  char s[500] = "stopped";
-  if (e) snprintf(s, sizeof s, "%s, hears %s, wearer %d of %d ms talk, head start %d | voices %.0f, mic %.0f dB SPL, limiter %.0f dB%s | delay in %.1f + out %.1f ms | burst in %d out %d buf %d | "
+  char s[600] = "stopped";
+  if (e) snprintf(s, sizeof s, "%s, hears %s, wearer %d of %d ms talk, head start %d | voices %.0f, mic %.0f dB SPL, limiter %.0f dB%s, whistles %d (%d Hz, -%.0f dB) | delay in %.1f + out %.1f ms | burst in %d out %d buf %d | "
       "mode in %d out %d share in %d out %d dev in %d out %d | underruns %d missing %d in %d gaps, drained %d, reserve %d", moving ? "WALKING" : "still", e->gate.state < 0 ? "WEARER" : e->gate.state ? "OTHER" : "quiet", e->ownMs.exchange(0), e->talkMs.exchange(0), e->gate.own, e->chain.voiceSpl, e->chain.quickSpl, e->dsp.limiterDb,
-      e->dsp.howl ? " HOWL" : "", latencyMs(e->in, true) + e->queue * 1000.0 / FS, latencyMs(e->out, false), AAudioStream_getFramesPerBurst(e->in),
+      e->dsp.howl ? " HOWL" : "", e->chain.whistle.found, e->chain.whistle.hz, e->chain.whistle.cut, latencyMs(e->in, true) + e->queue * 1000.0 / FS, latencyMs(e->out, false), AAudioStream_getFramesPerBurst(e->in),
       AAudioStream_getFramesPerBurst(e->out), AAudioStream_getBufferSizeInFrames(e->out), AAudioStream_getPerformanceMode(e->in),
       AAudioStream_getPerformanceMode(e->out), AAudioStream_getSharingMode(e->in), AAudioStream_getSharingMode(e->out),
       AAudioStream_getDeviceId(e->in), AAudioStream_getDeviceId(e->out), AAudioStream_getXRunCount(e->out), e->missing.load(), e->gaps.load(), e->drained.load(), e->margin);
