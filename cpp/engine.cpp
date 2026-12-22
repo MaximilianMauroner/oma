@@ -10,21 +10,17 @@
 #include <mutex>
 #include <vector>
 #include "settings.h"
-#include "dsp.h"
-#include "noise_cut.h"
-#include "cable_gate.h"
+#include "chain.h"
 
 namespace {
 std::atomic<bool> muteOwn{false}, moving{false};
 std::atomic<int> reserve{192};  // remembered while the app lives; grows if the mic runs dry
 struct Engine {
   AAudioStream *in = nullptr, *out = nullptr;
-  HearingDsp dsp;
-  CableGate gate;  // mic a = phone, mic b = headphone cable (after setup.sh cable-mic)
-  NoiseCut noise;
-  float gateGain = 0;
+  Chain chain;  // mic a = phone, mic b = headphone cable (after setup.sh oneplus6)
+  HearingDsp &dsp = chain.dsp;
+  CableGate &gate = chain.gate;
   std::atomic<int> ownMs{0}, talkMs{0};
-  int afterOwn = 0;
   std::vector<float> mic, l, r, a, b;
   int ch = 1;
   uint32_t seed = 1;
@@ -98,19 +94,8 @@ aaudio_data_callback_result_t onAudio(AAudioStream *s, void *u, void *data, int3
   // Phone in the hand while walking: voices from behind also reach the cable first, so only turn down a little.
   g.gate.ownDb = moving ? -6 : CableGate().ownDb;
   for (int i = 0; i + BLOCK <= n; i += BLOCK) {
-    float to = g.gate.step(&g.a[i], &g.b[i]);
+    g.chain.step(&g.a[i], &g.b[i], &g.l[i], &g.r[i]);
     if (g.gate.state) { g.talkMs++; if (g.gate.state < 0) g.ownMs++; }
-    float clean[BLOCK];
-    g.noise.process(&g.a[i], clean);
-    // The wearer's own loud voice must not hold down the answer that follows it.
-    if (g.gate.on && g.gate.state < 0) g.afterOwn = 300; else if (g.afterOwn > 0) g.afterOwn--;
-    g.dsp.s.levelRelease = g.afterOwn ? 0.02f : Settings().levelRelease;
-    g.dsp.process(clean, &g.l[i], &g.r[i]);
-    for (int j = 0; j < BLOCK; j++) {
-      float x = g.gateGain + (to - g.gateGain) * (j + 1) / BLOCK;
-      g.l[i + j] *= x; g.r[i + j] *= x;
-    }
-    g.gateGain = to;
   }
   int at = g.tapeAt;
   if (at >= 0 && at + 3 * n <= int(g.tape.size())) {
@@ -214,25 +199,27 @@ FN(jboolean, healthy)(JNIEnv *, jclass) { std::lock_guard<std::mutex> g(lock); r
 FN(jstring, status)(JNIEnv *j, jclass) {
   std::lock_guard<std::mutex> g(lock);
   char s[500] = "stopped";
-  if (e) snprintf(s, sizeof s, "%s, hears %s, wearer %d of %d ms talk | mic %.0f dB SPL, limiter %.0f dB%s | delay in %.1f + out %.1f ms | burst in %d out %d buf %d | "
-      "mode in %d out %d share in %d out %d dev in %d out %d | underruns %d missing %d in %d gaps, drained %d, reserve %d", moving ? "WALKING" : "still", e->gate.state < 0 ? "WEARER" : e->gate.state ? "OTHER" : "quiet", e->ownMs.exchange(0), e->talkMs.exchange(0), e->dsp.spl, e->dsp.limiterDb,
+  if (e) snprintf(s, sizeof s, "%s, hears %s, wearer %d of %d ms talk, head start %d | voices %.0f, mic %.0f dB SPL, limiter %.0f dB%s | delay in %.1f + out %.1f ms | burst in %d out %d buf %d | "
+      "mode in %d out %d share in %d out %d dev in %d out %d | underruns %d missing %d in %d gaps, drained %d, reserve %d", moving ? "WALKING" : "still", e->gate.state < 0 ? "WEARER" : e->gate.state ? "OTHER" : "quiet", e->ownMs.exchange(0), e->talkMs.exchange(0), e->gate.own, e->chain.voiceSpl, e->chain.quickSpl, e->dsp.limiterDb,
       e->dsp.howl ? " HOWL" : "", latencyMs(e->in, true) + e->queue * 1000.0 / FS, latencyMs(e->out, false), AAudioStream_getFramesPerBurst(e->in),
       AAudioStream_getFramesPerBurst(e->out), AAudioStream_getBufferSizeInFrames(e->out), AAudioStream_getPerformanceMode(e->in),
       AAudioStream_getPerformanceMode(e->out), AAudioStream_getSharingMode(e->in), AAudioStream_getSharingMode(e->out),
       AAudioStream_getDeviceId(e->in), AAudioStream_getDeviceId(e->out), AAudioStream_getXRunCount(e->out), e->missing.load(), e->gaps.load(), e->drained.load(), e->margin);
   return j->NewStringUTF(s);
 }
-// Test aid, started only over USB debugging: keeps up to 12 s in memory, then writes it to a file.
-FN(void, record)(JNIEnv *, jclass, jboolean hiss) {
+// Test aid, started only over USB debugging: keeps up to 5 minutes in memory, then writes it to a file.
+FN(void, record)(JNIEnv *, jclass, jboolean hiss, jint sec) {
   std::lock_guard<std::mutex> g(lock);
   if (e) {
     e->tapeAt = -1; timespec w{0, 20000000}; nanosleep(&w, nullptr);  // let the audio thread leave the old tape
-    e->tape.assign(12 * FS * 3, 0); e->hiss = hiss; e->tapeAt = 0; }
+    e->tape.assign(std::min(std::max(int(sec), 1), 300) * FS * 3, 0); e->hiss = hiss; e->tapeAt = 0; }
 }
 FN(void, save)(JNIEnv *j, jclass, jstring path) {
   std::lock_guard<std::mutex> g(lock);
   if (!e || e->tapeAt < 0) return;
   const char *c = j->GetStringUTFChars(path, nullptr);
   if (FILE *f = fopen(c, "wb")) { fwrite(e->tape.data(), 4, e->tapeAt, f); fclose(f); }
+  e->tapeAt = -1; timespec w{0, 20000000}; nanosleep(&w, nullptr);
+  std::vector<float>().swap(e->tape);
   j->ReleaseStringUTFChars(path, c);
 }

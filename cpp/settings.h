@@ -10,15 +10,16 @@ struct Settings {
   // A modest starting guess for age-related hearing loss, NOT a fitting. Adjust it from a hearing test.
   float eqLeft[4] = {-3, 0, 4, 6}, eqRight[4] = {-3, 0, 4, 6};
 
-  float boostDb = 11;                 // gain for speech at 65 dB SPL; the volume buttons come on top
-  float compRatio = 5.0f;             // near and far voices end up about equally loud
+  float boostDb = 28;                 // gain for speech at 65 dB SPL; the volume buttons come on top
+  float compRatio = 8.0f;             // near and far voices end up about equally loud
   float compressFromSpl = 60;         // quieter than this gets full gain but no more
-  float expandBelowSpl = 60;          // turn down room noise below this
-  float levelRelease = 0.002f;        // 0.5 s: slow compression keeps the shape of words
+  float expandBelowSpl = 66;          // turn down room noise below this
   float limitHold = 0.9995f;          // limiter release, 40 ms
   int howlAfterMs = 3000;             // 700 was set off by loud speech close to the phone
 
-  // Hard digital maximum. If full output is about 1 V rms and the headphones are
-  // 100 dB/mW, 32 ohm (115 dB/V), this is about 90 dB SPL. UNMEASURED: do not raise.
-  float ceiling = 0.056f;
+  // Hard digital maximum, chosen by ear on one pair of headphones: 1.5 dB more started to distort.
+  // At full volume speech is then at least about 90 dB, with peaks above 100 dB: too loud for more than
+  // a short while. Other headphones can be louder. DO NOT RAISE; lower it if you can.
+  // For the earlier, much safer limit use ceiling 0.056 and boostDb 13.
+  float ceiling = 0.316f;
 };

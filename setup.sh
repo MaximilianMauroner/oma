@@ -13,7 +13,7 @@ com.android.hotwordenrollment.okgoogle com.android.hotwordenrollment.xgoogle com
 org.lineageos.audiofx org.lineageos.updater org.lineageos.twelve org.lineageos.recorder org.lineageos.etar org.lineageos.aperture
 org.lineageos.glimpse org.lineageos.jelly com.stevesoltys.seedvault org.calyxos.backup.contacts"
 SETTINGS="secure/location_mode secure/wake_gesture_enabled secure/doze_enabled secure/doze_pulse_on_pick_up
-system/haptic_feedback_enabled system/screen_off_timeout"
+secure/double_tap_to_wake system/haptic_feedback_enabled system/screen_off_timeout"
 
 usage() { cat <<'T'
 Connect the phone by USB, turn on USB debugging, then:
@@ -23,7 +23,7 @@ Connect the phone by USB, turn on USB debugging, then:
   ./setup.sh oneplus6   2. OnePlus 6 with LineageOS only: less delay, quieter own voice (needs root)
   ./setup.sh dedicate   3. turn the phone into a hearing amp and nothing else; saves battery
   ./setup.sh undo       put back everything that steps 2 and 3 changed
-  ./setup.sh record     for tuning: 12 seconds of sound to local/recording.f32
+  ./setup.sh record     for tuning: 12 seconds of sound (or: record 60) to local/recording.f32
 
 T
 }
@@ -140,6 +140,7 @@ dedicate() {
       say "home=$(home)"; say "lock_off=$(sh_ locksettings get-disabled)"; say "nfc=$(nfc)"
       for s in bluetooth_on wifi_on airplane_mode_on; do say "$s=$(on $s)"; done; } > "$KEEP/before.tmp" && mv "$KEEP/before.tmp" "$KEEP/before"
   fi
+  for s in $SETTINGS; do grep -q "^$s=" "$KEEP/before" || say "$s=$(sh_ settings get "${s%/*}" "${s#*/}")" >> "$KEEP/before"; done  # added in a later version
   have=$(sh_ pm list packages -e | sed 's/package://')
   for p in $APPS; do
     say "$have" | grep -qx "$p" || continue
@@ -147,7 +148,8 @@ dedicate() {
   done
   sh_ 'settings put secure location_mode 0; settings put secure wake_gesture_enabled 0
     settings put secure doze_enabled 0; settings put secure doze_pulse_on_pick_up 0
-    settings put system haptic_feedback_enabled 0; settings put system screen_off_timeout 30000
+    settings put system haptic_feedback_enabled 0; settings put system screen_off_timeout 15000
+    settings put secure double_tap_to_wake 0
     locksettings set-disabled true; dumpsys deviceidle whitelist +at.hearing.amp
     cmd package set-home-activity --user 0 at.hearing.amp/.MainActivity
     svc nfc disable; svc bluetooth disable' >/dev/null 2>&1
@@ -164,7 +166,7 @@ undo() {
   if [ -f "$KEEP/before" ]; then
     was() { sed -n "s|^$1=||p" "$KEEP/before"; }
     [ -f "$KEEP/apps-off" ] && for p in $(sort -u "$KEEP/apps-off"); do sh_ pm enable "$p" >/dev/null || say "  could not switch on $p"; done
-    for s in $SETTINGS; do v=$(was "$s")
+    for s in $SETTINGS; do grep -q "^$s=" "$KEEP/before" || continue; v=$(was "$s")
       if [ "$v" = null ]; then sh_ settings delete "${s%/*}" "${s#*/}" >/dev/null; else sh_ settings put "${s%/*}" "${s#*/}" "$v"; fi; done
     sh_ cmd package set-home-activity --user 0 "$(was home)" >/dev/null
     sh_ locksettings set-disabled "$(was lock_off)" >/dev/null
@@ -186,8 +188,10 @@ undo() {
 }
 
 record() {
-  say "Recording 12 seconds: the phone's mic, the second mic and the sound for the left ear."
-  sh_ am broadcast -a $APP.TEST -p $APP >/dev/null; sleep 14
+  n=${1:-12}; case $n in *[!0-9]*) stop "Seconds must be a number from 1 to 300.";; esac
+  [ "$n" -ge 1 ] && [ "$n" -le 300 ] || stop "Seconds must be a number from 1 to 300."
+  say "Recording $n seconds: the phone's mic, the second mic and the sound for the left ear."
+  sh_ am broadcast -a $APP.TEST -p $APP --ei sec "$n" >/dev/null; sleep $((n + 2))
   "$ADB" -s "$ID" exec-out run-as $APP cat cache/test.f32 > local/recording.f32
   sh_ run-as $APP rm -f cache/test.f32
   [ -s local/recording.f32 ] || stop "Nothing recorded. The app has to be listening: plug in the headphones."
@@ -195,6 +199,6 @@ record() {
 }
 
 case $1 in
-  check|install|oneplus6|dedicate|undo|record) connect "$1"; "$1";;
+  check|install|oneplus6|dedicate|undo|record) connect "$1"; "$1" "$2";;
   *) usage;;
 esac
