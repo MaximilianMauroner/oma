@@ -96,6 +96,36 @@ static float afterKnock() {
   return 10 * log10(e[0] / e[1]);
 }
 
+// A person talks while an earbud lies near the mic, so the headphones leak back in.
+// Returns the share of 6 s in which the output is one loud pure tone.
+static float whistling(float leakDb, bool on) {
+  Chain c; c.whistle.on = on; const int D = 1378, N = 9 * FS; auto v = talk(N); std::vector<float> out(N + D, 0.f);
+  Biquad hp = Biquad::pass(1500, true), lp = Biquad::pass(5000, false), pk = Biquad::peak(3100, 6, 3);
+  float leak = powf(10, leakDb / 20), m[BLOCK], n[BLOCK], L[BLOCK], R[BLOCK]; int bad = 0, all = 0;
+  for (int k = 0; k < N / BLOCK; k++) {
+    for (int i = 0; i < BLOCK; i++) {
+      int j = k * BLOCK + i; float s = j >= D ? leak * lp.run(hp.run(pk.run(out[j - D]))) : 0;
+      m[i] = std::min(1.f, std::max(-1.f, amp(65) * v[j] + 0.0003f * hiss() + s)); n[i] = m[i] - 0.5f * s;
+    }
+    c.step(m, n, L, R); std::copy(L, L + BLOCK, &out[k * BLOCK]);
+    if (k > 3000 && k % 40 == 39) {  // one tone: 40 ms predicted from its own last two samples
+      const float *y = &out[(k - 39) * BLOCK]; double a = 0, b = 0, e = 0, w = 0;
+      for (int i = 16; i < 1920; i++) { a += (y[i] + y[i - 16]) * y[i - 8]; b += y[i - 8] * y[i - 8]; }
+      double q = b > 0 ? a / b : 0; for (int i = 16; i < 1920; i++) { double x = y[i] + y[i - 16] - q * y[i - 8]; e += x * x; w += y[i] * y[i]; }
+      all++; bad += w / 1904 > 4e-4 && e < 0.1 * w;
+    }
+  }
+  return 100.f * bad / all;
+}
+
+// An oven timer: must not be mistaken for feedback for long. Seconds of being turned down in 15 s of beeping.
+static float beep(int hz) {
+  Whistle w; int down = 0;
+  for (int k = 0; k < 18000; k++) { float x[BLOCK]; for (int i = 0; i < BLOCK; i++) x[i] = k > 1000 && k < 16000 ? 0.02f * sin(2 * M_PI * hz * (k * double(BLOCK) + i) / FS) : 0; down += w.step1ms(x) < 0.7f; }
+  return down / 1000.f;
+}
+static float falseAlarms() { Whistle w; auto v = talk(20 * FS); for (int k = 0; k < 20000; k++) { float x[BLOCK]; for (int i = 0; i < BLOCK; i++) x[i] = 0.05f * v[k * BLOCK + i] + 0.0005f * hiss(); w.step1ms(x); } return w.found; }
+
 int main() {
   limit();
   float near = level(75), far = level(60);
@@ -114,6 +144,13 @@ int main() {
   check(voice(1) < 10, "steady hiss is taken for a voice, % of the time", voice(1));
   check(voice(2) < 10, "knocking is taken for a voice, % of the time", voice(2));
   check(afterKnock() < 5, "speech after a bang on the phone is this much quieter, dB", afterKnock());
+  for (float leak : {-16.f, -8.f}) {
+    float before = whistling(leak, false), after = whistling(leak, true); std::string n = leak < -10 ? ", earbud near the mic" : ", earbud at the mic";
+    check(before > 20, "without protection it whistles, % of the time" + n, before);
+    check(after < 8, "whistling with protection, % of the time" + n, after);
+  }
+  check(falseAlarms() == 0, "talking is taken for whistling, times in 20 s", falseAlarms());
+  check(beep(2000) < 2, "15 s of beeping turns the sound down for, s", beep(2000));
   printf("%d failed\n", failed);
   return failed != 0;
 }
