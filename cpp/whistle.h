@@ -37,7 +37,7 @@ class Whistle {
   static constexpr int N = 512, HOP = 128;      // at 16 kHz: 32 ms, every 8 ms
   Biquad lp[2];
   float buf[N] = {}, win[N], co[N], si[N], re[N], im[N], p[N / 2];
-  float goal = 0, speed = 2, was = 0, first = 0, checkLevel = 0;
+  float goal = 0, speed = 2, was = 0, first = 0, checkLevel = 0, ignoreLevel = 0;
   int n = 0, at = 0, fresh = 0, same = 0, pause = 0, calm = 1000000, ignore = 0, ignoreMs = 0, ignoreFor = 1000, checkIn = 0, checkBin = 0;
 
   void fft() {
@@ -65,14 +65,18 @@ class Whistle {
     for (int i = 4; i < 220; i++) if (abs(i - k) > 8 && p[i] > p[k] * 0.02f) others++;
     float a = db(p[k - 1]), b = db(p[k]), d = db(p[k + 1]), exact = k + 0.5f * (a - d) / std::min(-1e-3f, a - 2 * b + d);
     bool tone = b - db(around / c) > stands && others <= 2 && b > -45;
-    if (ignoreMs > 0) { ignoreMs -= 8; if (abs(k - ignore) <= 2) tone = false; }
+    if (ignoreMs > 0) {
+      ignoreMs -= 8; if (abs(k - ignore) <= 2) tone = false;
+      // A whistle goes on without a break. Beeps have gaps: do not look at those again so soon, or the end of a beep looks like a success.
+      if (ignoreFor < 20000 && db(std::max({p[ignore - 1], p[ignore], p[ignore + 1]})) < ignoreLevel - 14) ignoreMs = ignoreFor = 20000;
+    }
     // Was the last one really feedback? Then turning down the headphones made it fade at the mic.
     if (checkIn > 0) {
       if ((checkIn -= 8) > 0) return;
       float now = db(std::max({p[checkBin - 1], p[checkBin], p[checkBin + 1]}));
       // Most likely a kettle or a beep: leave it alone. But a real whistle may still have been growing, so look again
       // after 1 s, and wait twice as long each time the same pitch does not fade, up to 20 s.
-      if (now > checkLevel - 3) { ignoreFor = ignore == checkBin ? std::min(20000, 2 * ignoreFor) : 1000; ignore = checkBin; ignoreMs = ignoreFor; goal = std::max(0.f, goal - step); pause = 0; same = 0; return; }
+      if (now > checkLevel - 3) { ignoreFor = ignore == checkBin ? std::min(20000, 2 * ignoreFor) : 1000; ignore = checkBin; ignoreLevel = now; ignoreMs = ignoreFor; goal = std::max(0.f, goal - step); pause = 0; same = 0; return; }
     }
     // Loud whistles flicker, so a miss only takes back part of the count.
     if (tone && same > 0 && fabsf(exact - was) < 1.2f) { same += 2; was += 0.3f * (exact - was); }

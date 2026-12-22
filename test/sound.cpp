@@ -217,9 +217,9 @@ static float broken(int kind, float &loudest) {
 }
 
 // An oven timer: must not be mistaken for feedback for long. Seconds of being turned down in 15 s of beeping.
-static float beep(int hz) {
+static float beep(int hz, int on = 1, int every = 1) {  // ms
   Whistle w; int down = 0;
-  for (int k = 0; k < 18000; k++) { float x[BLOCK]; for (int i = 0; i < BLOCK; i++) x[i] = k > 1000 && k < 16000 ? 0.02f * sin(2 * M_PI * hz * (k * double(BLOCK) + i) / FS) : 0; down += w.step1ms(x) < 0.7f; }
+  for (int k = 0; k < 18000; k++) { float x[BLOCK]; for (int i = 0; i < BLOCK; i++) x[i] = k > 1000 && k < 16000 && k % every < on ? 0.02f * sin(2 * M_PI * hz * (k * double(BLOCK) + i) / FS) : 0; down += w.step1ms(x) < 0.7f; }
   return down / 1000.f;
 }
 static float falseAlarms() { Whistle w; auto v = talk(20 * FS); for (int k = 0; k < 20000; k++) { float x[BLOCK]; for (int i = 0; i < BLOCK; i++) x[i] = 0.05f * v[k * BLOCK + i] + 0.0005f * hiss(); w.step1ms(x); } return w.found; }
@@ -275,6 +275,8 @@ int main() {
   }
   check(falseAlarms() == 0, "talking is taken for whistling, times in 20 s", falseAlarms());
   check(beep(2000) < 2, "15 s of beeping turns the sound down for, s", beep(2000));
+  check(beep(1200, 500, 1000) < 2.5f, "15 s of beeping with gaps, 0.5 s each: turned down for, s", beep(1200, 500, 1000));
+  check(beep(2300, 250, 1050) < 2.5f, "15 s of beeping with gaps, 0.25 s each: turned down for, s", beep(2300, 250, 1050));
   printf("%d failed\n", failed);
   return failed != 0;
 }
