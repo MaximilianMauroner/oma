@@ -1,0 +1,66 @@
+#pragma once
+// Turns down steady background sound separately in 7 pitch ranges. Adds no block delay:
+// the ranges are made by subtraction, so with nothing to change they add up to the input.
+// A fixed tone makes words clearer: less boom, more of the range where s, f, t and k are.
+// (Lifting soft consonants quickly was tried: it flattened the words and measured worse.)
+#include <algorithm>
+#include <cmath>
+#include "settings.h"
+#include "dsp.h"
+
+class NoiseCut {
+ public:
+  static constexpr int N = 7;
+  bool on = true;
+  float tone = 1, speechCut = 5;
+  float maxCut = 12, bias = 5.0f;   // dB; chosen on real recordings
+  NoiseCut() {
+    const float f[N - 1] = {250, 500, 1000, 2000, 3500, 5500};
+    for (int k = 0; k < N - 1; k++) split[k] = Biquad::pass(f[k], false);
+    for (int k = 0; k < N; k++) { gain[k] = 1; pw[k] = quick[k] = 0; low[k] = low2[k] = 1; floor[k] = 1e-12f; }
+    top[0] = top[1] = Biquad::pass(8500, false);
+  }
+  void process(const float *in, float *out) {
+    float band[N][BLOCK];
+    for (int i = 0; i < BLOCK; i++) {
+      float x = top[1].run(top[0].run(in[i]));  // above 8.5 kHz there is mostly hiss
+      for (int k = 0; k < N - 1; k++) { float lo = split[k].run(x); band[k][i] = lo; x -= lo; }
+      band[N - 1][i] = x;
+    }
+    // Noise = the quietest moment of the last 1 to 2 seconds; speech always has gaps.
+    bool turn = ++ms >= 1000;
+    if (turn) ms = 0;
+    for (int i = 0; i < BLOCK; i++) out[i] = 0;
+    float over[N];
+    for (int k = 0; k < N; k++) {
+      float e = 0;
+      for (float x : band[k]) e += x * x;
+      e /= BLOCK;
+      pw[k] += (e - pw[k]) * 0.06f;             // about 16 ms, for judging the noise
+      quick[k] += (e - quick[k]) * (e > quick[k] ? 0.4f : 0.06f);  // about 2 ms, to catch consonants
+      if (++age > 100 * N) low[k] = std::min(low[k], pw[k]);
+      floor[k] = std::max(1e-13f, bias * std::min(low[k], low2[k]));
+      if (turn) { low2[k] = low[k]; low[k] = pw[k]; }
+      over[k] = 10 * log10f(std::max(quick[k], 1e-14f) / floor[k]);
+    }
+    // Someone is speaking if a voice range stands well clear of the noise. Consonants come
+    // right before and after, so the high ranges then stay mostly open for a moment.
+    if (std::max({over[1], over[2], over[3]}) > 10) speech = 200; else if (speech > 0) speech--;
+    static const float trim[N] = {-7, -3, 0, 1, 3, 4, 2};           // fixed tone, dB
+    for (int k = 0; k < N; k++) {
+      float open = std::min(1.f, std::max(0.f, (over[k] - 2) / 7));
+      float cut = maxCut * (1 - open);
+      if (speech && k >= 3) cut = std::min(cut, speechCut);
+      float want = !on || age < 1000 * N ? 1.f : powf(10, (tone * trim[k] - cut) / 20);
+      float g = gain[k], to = g + (want - g) * (want > g ? 0.35f : 0.02f);  // opens in 3 ms, closes in 50 ms
+      for (int i = 0; i < BLOCK; i++) out[i] += band[k][i] * (g + (to - g) * (i + 1) / BLOCK);
+      gain[k] = to;
+    }
+    if (age > 1 << 30) age = 1000 * N;
+  }
+
+ private:
+  Biquad split[N - 1], top[2];
+  float gain[N], pw[N], quick[N], low[N], low2[N], floor[N];
+  int ms = 0, age = 0, speech = 0;
+};

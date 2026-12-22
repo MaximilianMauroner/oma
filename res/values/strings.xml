@@ -1,0 +1,27 @@
+<resources>
+  <string name="app_name">Hearing amp</string>
+  <string name="ready">Hearing amp is ready</string>
+  <string name="off">Off</string>
+  <string name="off_hint">Tap “Turn on” to listen</string>
+  <string name="plug_in">Plug in headphones</string>
+  <string name="plug_in_hint">Listening then starts by itself</string>
+  <string name="listening">Listening</string>
+  <string name="listening_hint">Put the phone near the person who is talking</string>
+  <string name="failed">Could not start</string>
+  <string name="failed_hint">Trying again … (%d)</string>
+  <string name="no_mic">Microphone is blocked</string>
+  <string name="no_mic_hint">The app needs it to hear voices. Nothing is saved or sent.</string>
+  <string name="allow_mic">Allow microphone</string>
+  <string name="battery">Battery %d %%</string>
+  <string name="battery_charging">Battery %d %% – charging</string>
+  <string name="battery_low">Battery %d %% – please charge</string>
+  <string name="volume">Volume %d</string>
+  <string name="volume_of">Volume %1$d of %2$d</string>
+  <string name="louder">Louder</string>
+  <string name="quieter">Quieter</string>
+  <string name="own_voice">My own voice</string>
+  <string name="own_quiet">quieter</string>
+  <string name="own_normal">normal</string>
+  <string name="turn_on">Turn on</string>
+  <string name="turn_off">Turn off</string>
+</resources>

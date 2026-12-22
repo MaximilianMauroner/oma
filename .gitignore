@@ -1,0 +1,5 @@
+# build results
+/out/
+# your signing key, phone backups and recordings: private, keep them safe
+/local/
+.DS_Store

@@ -1,0 +1,27 @@
+<resources>
+  <string name="app_name">Hörhilfe</string>
+  <string name="ready">Hörhilfe ist bereit</string>
+  <string name="off">Aus</string>
+  <string name="off_hint">Zum Zuhören „Einschalten“ drücken</string>
+  <string name="plug_in">Kopfhörer einstecken</string>
+  <string name="plug_in_hint">Dann geht es von selbst los</string>
+  <string name="listening">Hört zu</string>
+  <string name="listening_hint">Handy nah zur Person legen, die spricht</string>
+  <string name="failed">Start fehlgeschlagen</string>
+  <string name="failed_hint">Neuer Versuch … (%d)</string>
+  <string name="no_mic">Mikrofon ist gesperrt</string>
+  <string name="no_mic_hint">Ohne Mikrofon hört die App nichts. Es wird nichts gespeichert oder gesendet.</string>
+  <string name="allow_mic">Mikrofon erlauben</string>
+  <string name="battery">Akku %d %%</string>
+  <string name="battery_charging">Akku %d %% – lädt</string>
+  <string name="battery_low">Akku %d %% – bitte laden</string>
+  <string name="volume">Lautstärke %d</string>
+  <string name="volume_of">Lautstärke %1$d von %2$d</string>
+  <string name="louder">Lauter</string>
+  <string name="quieter">Leiser</string>
+  <string name="own_voice">Eigene Stimme</string>
+  <string name="own_quiet">leiser</string>
+  <string name="own_normal">normal</string>
+  <string name="turn_on">Einschalten</string>
+  <string name="turn_off">Ausschalten</string>
+</resources>
