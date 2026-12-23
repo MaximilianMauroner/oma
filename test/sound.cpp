@@ -116,12 +116,12 @@ static float afterKnock() {
 
 // After 4 s of silence a word starts with an s, which has no pitch: how much quieter is that s than the same one in the middle of talking?
 // kind 0: the s reaches both mics. 1: the same hiss, but only at the phone, like clothes rubbing. 2: knocks on the phone, with no voice after them.
-static float firstSound(int kind) {
+static float firstSound(int kind, bool net = false) {
   const int N = 16 * FS; static const auto v = talk(N); Biquad hp = Biquad::pass(4000, true), hp2 = Biquad::pass(4000, true); std::vector<float> ess(N);
   for (float &x : ess) x = 1.6f * hp2.run(hp.run(hiss()));
   double e[2] = {};
   for (int late = 0; late < 2; late++) {  // the s from 8.0 to 8.1 s; talking stops at 7.9 or at 4 s
-    Chain c; float m[BLOCK], n[BLOCK], L[BLOCK], R[BLOCK]; std::mt19937 q(7); std::normal_distribution<float> h(0, 1);
+    Chain c; c.useNet = net; float m[BLOCK], n[BLOCK], L[BLOCK], R[BLOCK]; std::mt19937 q(7); std::normal_distribution<float> h(0, 1);
     for (int k = 0; k < 8100; k++) {
       for (int i = 0; i < BLOCK; i++) {
         int j = k * BLOCK + i; float x = k > 1000 && k < (late ? 4000 : 7900) ? amp(68) * v[j] : 0, r = 0;
@@ -224,6 +224,14 @@ static float beep(int hz, int on = 1, int every = 1) {  // ms
 }
 static float falseAlarms() { Whistle w; auto v = talk(20 * FS); for (int k = 0; k < 20000; k++) { float x[BLOCK]; for (int i = 0; i < BLOCK; i++) x[i] = 0.05f * v[k * BLOCK + i] + 0.0005f * hiss(); w.step1ms(x); } return w.found; }
 
+// The voice network (docs/voice-net.md): how much hiss it takes away, dB. It may only ever turn down.
+static float netCut(float &top) {
+  gn::Voice net; net.on = true; top = 0; double a = 0, b = 0; float m[BLOCK], o[BLOCK];
+  for (int k = 0; k < 6000; k++) { for (float &x : m) x = amp(60) * hiss(); net.step(m, o); if (k >= 2000) for (int i = 0; i < BLOCK; i++) a += m[i] * m[i], b += o[i] * o[i]; }
+  Chain c; c.useNet = true; float L[BLOCK], R[BLOCK]; auto v = talk(4 * FS);
+  for (int k = 0; k < 4000; k++) { for (int i = 0; i < BLOCK; i++) m[i] = k % 1000 == 999 ? 1 : amp(80) * v[k * BLOCK + i]; c.step(m, m, L, R); for (int i = 0; i < BLOCK; i++) top = std::max({top, fabsf(L[i]), fabsf(R[i])}); }
+  return 10 * log10(a / b);
+}
 int main() {
   limit();
   float near = level(75), far = level(60);
@@ -279,6 +287,9 @@ int main() {
   check(beep(2000) < 2, "15 s of beeping turns the sound down for, s", beep(2000));
   check(beep(1200, 500, 1000) < 2.5f, "15 s of beeping with gaps, 0.5 s each: turned down for, s", beep(1200, 500, 1000));
   check(beep(2300, 250, 1050) < 2.5f, "15 s of beeping with gaps, 0.25 s each: turned down for, s", beep(2300, 250, 1050));
+  check(gn::Voice().ok && !Chain().useNet, "voice network: readable, and off unless asked for", gn::Voice().ok);
+  float top, cut = netCut(top); check(cut > 3 && cut < 13, "voice network: hiss is turned down by, dB", cut); check(top <= LIMIT, "voice network: loudest output", top);
+  check(firstSound(0, true) < 5, "voice network: an s after 4 s of silence is this much quieter, dB", firstSound(0, true));
   printf("%d failed\n", failed);
   return failed != 0;
 }

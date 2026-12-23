@@ -7,6 +7,7 @@
 #include "voiced.h"
 #include "whistle.h"
 #include "cancel.h"
+#include "voice_net.h"
 
 struct Chain {
   HearingDsp dsp;
@@ -15,6 +16,11 @@ struct Chain {
   Voiced voiced;
   Whistle whistle;
   Cancel cancel;
+  gn::Voice net;                             // off unless asked for. Tells voices from noise; NoiseCut then only sets the tone and fades down pauses
+  // Only while someone talks. In a pause NoiseCut works as it does alone: the network would take the lone s at the start of a word for noise.
+  bool useNet = false;
+  float wet = 0, wetMs = 800; int since = 1 << 20;
+  const float cutAlone = NoiseCut().maxCut, speechCutAlone = NoiseCut().speechCut;
   // The volume follows people talking and nothing else, and stands still in between.
   float voiceSpl = 68;                       // how loud people here talk, at the phone
   float quickSpl = 0, pow10 = 0;
@@ -34,7 +40,13 @@ struct Chain {
     float phone[BLOCK]; cancel.remove(mic, phone);
     float to = gate.step(phone, cable) * whistle.step1ms(phone), clean[BLOCK], e = 0;
     noise.pitch = voiced.step(phone); noise.sound = gate.sudden;
-    noise.process(phone, clean);
+    net.on = useNet || wet > 0;              // fades out before it stops
+    float voice[BLOCK]; net.step(phone, voice);
+    since = voiced.on ? 0 : std::min(since + 1, 1 << 20);
+    float w1 = useNet && net.ok && since < wetMs ? std::min(1.f, wet + 0.02f) : std::max(0.f, wet - 0.005f);
+    for (int j = 0; j < BLOCK; j++) voice[j] = phone[j] + (voice[j] - phone[j]) * (wet + (w1 - wet) * (j + 1) / BLOCK);
+    wet = w1; noise.maxCut = cutAlone * (1 - wet); noise.speechCut = speechCutAlone * (1 - wet);
+    noise.process(voice, clean);
     for (float x : clean) e += x * x;
     pow10 += (e / BLOCK - pow10) * 0.1f;
     float now = 10 * log10f(pow10 + 1e-12f) + MIC_FS_SPL + 3;

@@ -24,6 +24,7 @@ Connect the phone by USB, turn on USB debugging, then:
   ./setup.sh dedicate   3. turn the phone into a hearing amp and nothing else; saves battery
   ./setup.sh undo       put back everything that steps 2 and 3 changed
   ./setup.sh record     for tuning: 12 seconds of sound (or: record 60) to local/recording.f32
+  ./setup.sh net on     experiment: a small voice network instead of the noise reduction (or: net off)
 
 T
 }
@@ -185,6 +186,13 @@ undo() {
   [ -z "$again" ] || restart
   sleep 3; check
   say "" "Undone. The app is still installed; remove it like any other app."
+}
+
+net() {
+  case $1 in on) v=true;; off) v=false;; *) stop "Say ./setup.sh net on, or ./setup.sh net off.";; esac
+  sh_ dumpsys activity services $APP | grep -q AmpService || stop "Open the app first."
+  sh_ am broadcast -a $APP.TEST -p $APP --ez net $v >/dev/null
+  say "The voice network is $1 and stays that way. If it whistles more or the sound stutters, turn it off again."
 }
 
 record() {

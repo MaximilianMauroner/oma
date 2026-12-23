@@ -32,6 +32,7 @@ public class AmpService extends Service {
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("amp", MODE_PRIVATE); }
     static boolean on(Context c) { return prefs(c).getBoolean("on", true); }
+    static boolean voiceNet(Context c) { return prefs(c).getBoolean("voiceNet", false); }
     static boolean muteOwn(Context c) { return prefs(c).getBoolean("ownQuiet", true); }
 
     // Walking shakes the phone by 1 to 3 m/s²; on a table or on someone sitting it is far less.
@@ -58,6 +59,11 @@ public class AmpService extends Service {
     // Test recording. Only the adb shell (or root) holds DUMP, so other apps can't trigger it.
     private final BroadcastReceiver test = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
+            if (i.hasExtra("net")) {  // the experimental voice network, see docs/voice-net.md
+                prefs(c).edit().putBoolean("voiceNet", i.getBooleanExtra("net", false)).apply();
+                Engine.voiceNet(voiceNet(c));
+                return;
+            }
             int sec = Math.max(1, Math.min(300, i.getIntExtra("sec", 12)));
             Engine.record(i.getBooleanExtra("hiss", false), sec);
             h.postDelayed(() -> Engine.save(getCacheDir() + "/test.f32"), sec * 1000L + 500);
@@ -110,6 +116,7 @@ public class AmpService extends Service {
                 prefs(this).edit().putBoolean("volumeSet", true).apply();
             }
             Engine.muteOwn(muteOwn(this));
+            Engine.voiceNet(voiceNet(this));
             // The phone's own mic picks up the others; the one in the cable only helps to recognise the wearer.
             error = Engine.start(find(AudioManager.GET_DEVICES_INPUTS, AudioDeviceInfo.TYPE_BUILTIN_MIC), out);
             if (error == 0) {

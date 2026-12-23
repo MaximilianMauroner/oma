@@ -71,7 +71,7 @@ The screen can be off while it listens.
 
 ### How loud is it?
 
-Measured on a OnePlus 6 with one earbud sealed onto the phone's mic, and the mic compared with a sound meter app. Expect errors of **about 5 dB either way**. Other headphones or a tighter fit can be louder. The times follow the WHO guideline of 80 dB for 40 hours a week, spread over 7 days.
+Measured on a OnePlus 6 with one earbud sealed onto the phone's mic, and the mic compared with a sound meter app. Expect errors of **about 5 dB either way**. This was measured before version 1.3, which has less bass and more treble; it has not been measured again. Other headphones or a tighter fit can be louder. The times follow the WHO guideline of 80 dB for 40 hours a week, spread over 7 days.
 
 | Volume (of 25) | Speech, about | At most |
 |---|---|---|
@@ -104,7 +104,9 @@ Measured on one OnePlus 6:
 | Delay from sound to ear | about 29 ms with step 2, about 52–60 ms without (the second figure is the phone's own estimate) |
 | Battery, listening non-stop | about 40 hours after step 3, about 20 hours before; worked out from short measurements |
 
-A new, softer voice takes 1 to 2 seconds to reach its full volume; any faster and you would hear the volume moving. The battery figure is from before the voice detection was added.
+A new, softer voice takes 1 to 2 seconds to reach its full volume; any faster and you would hear the volume moving. The battery figure is from before the voice detection and the feedback removal were added. The app needs more now; how much has not been measured.
+
+It can't replace a hearing test. If someone hears speech but can't make out the words, louder sound alone may not help.
 
 It can't pick out one voice among several, and a loud TV can confuse the own-voice detection. Across a room, voices get lost in the noise.
 
@@ -126,6 +128,8 @@ The volume follows voices only. They are recognised by their pitch, which knocks
 | [`cpp/chain.h`](cpp/chain.h) | Puts it all together and keeps voices equally loud |
 | [`cpp/dsp.h`](cpp/dsp.h) | Tone, compression and the hard volume limit |
 | [`cpp/noise_cut.h`](cpp/noise_cut.h) | Noise reduction |
+| [`cpp/cancel.h`](cpp/cancel.h) | Subtracts the headphones from the mic, against whistling |
+| [`cpp/voice_net.h`](cpp/voice_net.h) | [Experiment](docs/voice-net.md), off by default: a small network that tells voices from noise |
 | [`cpp/voiced.h`](cpp/voiced.h) | Recognises that someone is talking |
 | [`cpp/whistle.h`](cpp/whistle.h) | Finds and stops whistling |
 | [`cpp/cable_gate.h`](cpp/cable_gate.h) | Recognises the wearer's voice and rubbing clothes |

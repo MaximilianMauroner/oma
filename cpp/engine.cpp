@@ -13,7 +13,7 @@
 #include "chain.h"
 
 namespace {
-std::atomic<bool> muteOwn{false}, moving{false};
+std::atomic<bool> muteOwn{false}, moving{false}, voiceNet{false};
 std::atomic<int> reserve{192};  // remembered while the app lives; grows if the mic runs dry
 struct Engine {
   AAudioStream *in = nullptr, *out = nullptr;
@@ -91,6 +91,7 @@ aaudio_data_callback_result_t onAudio(AAudioStream *s, void *u, void *data, int3
   }
   for (int i = 0; i < n; i++) { g.a[i] = m[i * C]; g.b[i] = m[i * C + C - 1]; }
   g.gate.on = muteOwn && C == 2;
+  g.chain.useNet = voiceNet;
   // Phone in the hand while walking: voices from behind also reach the cable first, so only turn down a little.
   g.gate.ownDb = moving ? -6 : CableGate().ownDb;
   for (int i = 0; i + BLOCK <= n; i += BLOCK) {
@@ -195,12 +196,13 @@ FN(jint, start)(JNIEnv *, jclass, jint micId, jint outId) {
 FN(void, stop)(JNIEnv *, jclass) { std::lock_guard<std::mutex> g(lock); closeAll(); }
 FN(void, moving)(JNIEnv *, jclass, jboolean b) { moving = b; }
 FN(void, muteOwn)(JNIEnv *, jclass, jboolean b) { muteOwn = b; }
+FN(void, voiceNet)(JNIEnv *, jclass, jboolean b) { voiceNet = b; }
 FN(jboolean, healthy)(JNIEnv *, jclass) { std::lock_guard<std::mutex> g(lock); return e && !e->dead; }
 FN(jstring, status)(JNIEnv *j, jclass) {
   std::lock_guard<std::mutex> g(lock);
   char s[800] = "stopped";
-  if (e) snprintf(s, sizeof s, "%s, hears %s, wearer %d of %d ms talk, head start %d | voices %.0f, mic %.0f dB SPL, limiter %.0f dB%s, whistles %d (%d Hz, -%.0f dB), feedback %s %.0f dB at %.1f ms | delay in %.1f + out %.1f ms | burst in %d out %d buf %d | "
-      "mode in %d out %d share in %d out %d dev in %d out %d | underruns %d missing %d in %d gaps, drained %d, reserve %d", moving ? "WALKING" : "still", e->gate.state < 0 ? "WEARER" : e->gate.state ? "OTHER" : "quiet", e->ownMs.exchange(0), e->talkMs.exchange(0), e->gate.own, e->chain.voiceSpl, e->chain.quickSpl, e->dsp.limiterDb,
+  if (e) snprintf(s, sizeof s, "%s%s, hears %s, wearer %d of %d ms talk, head start %d | voices %.0f, mic %.0f dB SPL, limiter %.0f dB%s, whistles %d (%d Hz, -%.0f dB), feedback %s %.0f dB at %.1f ms | delay in %.1f + out %.1f ms | burst in %d out %d buf %d | "
+      "mode in %d out %d share in %d out %d dev in %d out %d | underruns %d missing %d in %d gaps, drained %d, reserve %d", moving ? "WALKING" : "still", voiceNet ? ", VOICE NET" : "", e->gate.state < 0 ? "WEARER" : e->gate.state ? "OTHER" : "quiet", e->ownMs.exchange(0), e->talkMs.exchange(0), e->gate.own, e->chain.voiceSpl, e->chain.quickSpl, e->dsp.limiterDb,
       e->dsp.howl ? " HOWL" : "", e->chain.whistle.found, e->chain.whistle.hz, e->chain.whistle.cut, e->chain.cancel.active() ? "REMOVED" : "none", e->chain.cancel.removedDb, e->chain.cancel.lag / 48.0, latencyMs(e->in, true) + e->queue * 1000.0 / FS, latencyMs(e->out, false), AAudioStream_getFramesPerBurst(e->in),
       AAudioStream_getFramesPerBurst(e->out), AAudioStream_getBufferSizeInFrames(e->out), AAudioStream_getPerformanceMode(e->in),
       AAudioStream_getPerformanceMode(e->out), AAudioStream_getSharingMode(e->in), AAudioStream_getSharingMode(e->out),
