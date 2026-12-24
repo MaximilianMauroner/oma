@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="144" height="144" role="img" aria-label="Hörhilfe icon: an ear and a sound wave">
+  <rect x="18" y="18" width="72" height="72" rx="18" fill="#7BE08A"/>
+  <g fill="none" stroke="#0E2A18" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-width="6" d="M41,53C41,38.5 49.5,30 60,30C70.5,30 78,38 78,48C78,56.5 73.5,60.5 69.5,65C65.5,69.5 66.5,79 57,79C51,79 47,75 46,70"/>
+    <path stroke-width="5" d="M51,52C51,44 54.5,39.5 60,39.5C65,39.5 68.5,43 68.5,48C68.5,53.5 63.5,54.5 60.5,58C58,61 59,65 55.5,67"/>
+    <path stroke-width="5" d="M33,42C29.5,48.5 29.5,57.5 33,64"/>
+  </g>
+</svg>
